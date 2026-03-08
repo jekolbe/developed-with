@@ -1,0 +1,78 @@
+---
+description: Standards for npm library authors — package.json, exports, ESM/CJS, publishing, types, tree-shaking
+globs: package.json, .npmignore, README.md
+alwaysApply: false
+---
+
+# npm Library Author Guidelines
+
+Apply when editing `package.json`, `.npmignore`, or library README. Follow Node.js package resolution and npm publish best practices.
+
+## package.json — Core fields
+
+- **name**: kebab-case; prefer scoped (`@scope/name`) for org/namespace. Must be valid for npm.
+- **version**: Semantic versioning (semver). Patch = fixes, minor = features, major = breaking.
+- **type**: Always set explicitly. Use `"commonjs"` (or omit) for dual ESM+CJS packages so `.js` stays CJS; use `"type": "module"` only for ESM-only packages. For dual packages, ship `.mjs` (ESM) and `.cjs` (CJS) so extension defines format—do not rely on ambiguous `.js` for both.
+- **files**: Allowlist what gets published (e.g. `["dist", "README.md"]`). Never publish `src/`, tests, configs, or secrets. Omit to publish everything not in `.gitignore`; prefer explicit `files` for libraries.
+- **sideEffects**: Set `"sideEffects": false` if the package has no side effects (enables bundler tree-shaking). Use an array of paths for files that do have side effects.
+- **repository**, **license**, **engines**: Set when relevant. Use **peerDependencies** for host/consumer deps (e.g. React, Node). Add **keywords**, **homepage**, **bugs** for discoverability and support.
+
+## exports — Public API and conditions
+
+- Prefer **exports** over `main` for new packages. When present, only listed entry points are resolvable (encapsulation).
+- **Condition order** (most specific first): `types` → `import` → `require` → `default`. Node resolves in order; put `types` first so TypeScript and runtimes get the right entry. Always include **default** for unknown environments (e.g. bundlers, other runtimes).
+- All export **targets must be relative** (start with `./`). No path traversal (`..`) or absolute paths.
+- For **backward compatibility**: adding `exports` to an existing package is breaking unless every previously supported entry (including e.g. `./package.json`) is listed. Optionally keep **main** alongside `exports` pointing to the same CJS entry for very old Node/tooling.
+- Use **subpath patterns** for many files; use **null** to hide private internals: `"./internal/*": null`.
+
+### Example: dual ESM + CJS + types
+
+```json
+{
+  "type": "commonjs",
+  "main": "./dist/index.cjs",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "files": ["dist", "README.md"],
+  "sideEffects": false
+}
+```
+
+### Example: subpaths and private exclusion
+
+```json
+{
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.mjs", "require": "./dist/index.cjs", "default": "./dist/index.mjs" },
+    "./feature/*.js": "./dist/feature/*.js",
+    "./internal/*": null
+  }
+}
+```
+
+## Dual ESM/CJS and hazards
+
+- Prefer **one format** when possible (e.g. ESM-only for new libs) to avoid dual-package hazard (same package loaded twice).
+- If shipping both: use **conditional exports** as above; output **.mjs** and **.cjs** so format is unambiguous. Avoid top-level `await` in ESM if CJS consumers may `require()` it (Node can require ESM only when sync).
+- Do **not** set `"type": "module"` at root when you need CJS consumers; use `"commonjs"` (or omit) and explicit extensions for ESM.
+
+## TypeScript
+
+- Expose types via **types** in `exports` (and/or top-level **types** / **typings**) pointing to `.d.ts` (and `.d.cts` if needed). Use **typesVersions** only when shipping different type sets for different TS versions.
+
+## Publishing and security
+
+- **No tokens or secrets** in the repo. Use `npm publish` from CI or a secure environment; never commit `.npmrc` with auth.
+- Before publishing: run **`npm pack --dry-run`** and confirm only intended files are listed.
+- Use a **prepublishOnly** script to build (e.g. `"prepublishOnly": "npm run build"`) so the published tarball always matches the build.
+
+## README and discoverability
+
+- README: **Install** (e.g. `npm install pkg`), **Usage** (minimal example), **License**, links to **repository** and **bugs** (or use **bugs** in package.json). Optional: badges, API overview, contributing.
+- package.json: **keywords** (array of strings), **repository**, **homepage**, **bugs** improve npm search and support.
